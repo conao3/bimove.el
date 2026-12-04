@@ -12,13 +12,13 @@ Binary search-based cursor movement for Emacs.
 
 * Overview
 
-bimove.el provides an efficient way to navigate within the visible buffer using a binary search approach. Instead of scrolling or jumping line by line, you can quickly narrow down to any visible line by repeatedly halving the search range.
+bimove.el provides an efficient way to navigate within the selected window using a binary search approach. Instead of scrolling or jumping line by line, you can quickly narrow down to any visible screen row, including a wrapped continuation, by repeatedly halving the search range.
 
 Inspired by [[https://github.com/kamecha/bimove][kamecha/bimove]].
 
 * Installation
 
-** Using package-vc (Emacs 29+)
+** Using package-vc (Emacs 30.1+)
 
 #+begin_src emacs-lisp
 (package-vc-install "https://github.com/conao3/bimove.el")
@@ -48,13 +48,16 @@ Or bind it to a key for quick access:
 
 ** Navigation Keys
 
-Once active, the visible window is divided into three colored regions:
+Use these keys while the search is active:
 
-| Key       | Action                                    |
-|-----------+-------------------------------------------|
-| ~p~       | Move to the high range (upper half)       |
-| ~n~       | Move to the low range (lower half)        |
-| ~q~ / ~RET~ | Exit and stay at the current position  |
+| Key          | Action                                  |
+|--------------+-----------------------------------------|
+| ~p~          | Search the rows above the current row   |
+| ~n~          | Search the rows below the current row   |
+| ~q~ / ~RET~  | Exit and keep the current position      |
+| ~C-g~        | Exit and restore the starting position |
+
+The highlights appear in the window where the search started.
 
 ** Visual Indicators
 

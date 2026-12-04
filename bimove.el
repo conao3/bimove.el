@@ -1,4 +1,4 @@
-;;; bimove.el --- Move cursor using binary serch  -*- lexical-binding: t; -*-
+;;; bimove.el --- Move point using binary search  -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2024  Naoya Yamashita
 
@@ -23,13 +23,13 @@
 
 ;;; Commentary:
 
-;; Move cursor using binary serch.
+;; Move point using binary search.
 
 
 ;;; Code:
 
 (defgroup bimove nil
-  "Move cursor using binary serch."
+  "Move point using binary search."
   :group 'convenience
   :link '(url-link :tag "Github" "https://github.com/conao3/bimove.el"))
 
@@ -48,76 +48,120 @@
   "Face for low range."
   :group 'bimove)
 
-(declare bimove-mode)
-(defvar-local bimove--line-high -1)
-(defvar-local bimove--line-mid -1)
-(defvar-local bimove--line-low -1)
+(defvar-local bimove--window nil)
+(defvar-local bimove--origin nil)
+(defvar-local bimove--rows nil)
+(defvar-local bimove--high nil)
+(defvar-local bimove--mid nil)
+(defvar-local bimove--low nil)
+(defvar-local bimove--overlays nil)
 
 (defun bimove--add-overlay (beg end face)
-  "Add BEG to END line FACE overlay."
-  (save-excursion
-    (let* ((beg-pos (progn (goto-line beg) (line-beginning-position)))
-           (end-pos (progn (goto-line end) (1+ (line-end-position))))
-           (ov (make-overlay beg-pos end-pos)))
-      (overlay-put ov 'bimove t)
-      (overlay-put ov 'face face)
-      ov)))
-
-(defun bimove--add-highlight ()
-  "Add overlay."
-  (bimove--add-overlay bimove--line-high (1- bimove--line-mid) 'bimove-high-face)
-  (bimove--add-overlay bimove--line-mid bimove--line-mid 'bimove-mid-face)
-  (bimove--add-overlay (1+ bimove--line-mid) bimove--line-low 'bimove-low-face))
+  "Highlight BEG through END with FACE in the search window."
+  (let ((overlay (make-overlay beg end)))
+    (push overlay bimove--overlays)
+    (overlay-put overlay 'bimove t)
+    (overlay-put overlay 'window bimove--window)
+    (if (= beg end)
+        (overlay-put overlay 'after-string (propertize " " 'face face))
+      (overlay-put overlay 'face face))))
 
 (defun bimove--remove-highlight ()
-  "Remove overlay."
-  (dolist (ov (overlays-in (point-min) (point-max)))
-    (when (overlay-get ov 'bimove)
-      (delete-overlay ov))))
+  "Delete the overlays created by this search."
+  (mapc #'delete-overlay bimove--overlays)
+  (setq bimove--overlays nil))
+
+(defun bimove--show-midpoint ()
+  "Move point to the midpoint and highlight the remaining rows."
+  (bimove--remove-highlight)
+  (setq bimove--mid (/ (+ bimove--high bimove--low) 2))
+  (let ((mid (aref bimove--rows bimove--mid))
+        (after-mid (aref bimove--rows (1+ bimove--mid))))
+    (when (< bimove--high bimove--mid)
+      (bimove--add-overlay (aref bimove--rows bimove--high) mid 'bimove-high-face))
+    (bimove--add-overlay mid after-mid 'bimove-mid-face)
+    (when (< bimove--mid bimove--low)
+      (bimove--add-overlay after-mid (aref bimove--rows (1+ bimove--low))
+                          'bimove-low-face))
+    (goto-char mid)))
+
+(defun bimove--visible-rows (window end)
+  "Return the visible row starts in WINDOW, followed by END."
+  (save-excursion
+    (goto-char (window-start window))
+    (let ((rows (list (point))))
+      (while (and (= (vertical-motion 1 window) 1)
+                  (> (point) (car rows))
+                  (or (< (point) end)
+                      (and (= (point) end (point-max))
+                           (pos-visible-in-window-p (point) window t))))
+        (push (point) rows))
+      (vconcat (nreverse (cons end rows))))))
 
 (defun bimove--setup ()
-  "Setup bimove state."
-  (setq bimove--line-high (line-number-at-pos (window-start)))
-  (setq bimove--line-low (line-number-at-pos (window-end)))
-  (setq bimove--line-mid (/ (+ bimove--line-high bimove--line-low) 2))
-  (bimove--remove-highlight)
-  (bimove--add-highlight)
-  (goto-line bimove--line-mid))
+  "Start a search over the visible rows of the selected window."
+  (let* ((window (selected-window))
+         (end (window-end window t))
+         (rows (bimove--visible-rows window end)))
+    (setq bimove--window window
+          bimove--origin (point)
+          bimove--rows rows
+          bimove--high 0
+          bimove--low (- (length rows) 2))
+    (add-hook 'before-change-functions #'bimove--before-change nil t)
+    (add-hook 'change-major-mode-hook #'bimove-quit nil t)
+    (bimove--show-midpoint)))
 
 (defun bimove--teardown ()
-  "Teardown bimove state."
+  "Clear the current search and its overlays."
+  (remove-hook 'before-change-functions #'bimove--before-change t)
+  (remove-hook 'change-major-mode-hook #'bimove-quit t)
   (bimove--remove-highlight)
-  (setq bimove--line-high -1)
-  (setq bimove--line-low -1)
-  (setq bimove--line-mid -1))
+  (setq bimove--window nil
+        bimove--origin nil
+        bimove--rows nil
+        bimove--high nil
+        bimove--mid nil
+        bimove--low nil))
 
-(defun bimove--move (&optional lowerp)
-  "Move to high if LOWERP or to low."
-  (if lowerp
-      (setq bimove--line-high bimove--line-mid)
-    (setq bimove--line-low bimove--line-mid))
-  (setq bimove--line-mid (/ (+ bimove--line-high bimove--line-low) 2))
-  (goto-line bimove--line-mid)
-  (bimove--remove-highlight)
-  (bimove--add-highlight))
+(defun bimove--before-change (_beg _end)
+  "End the current search before its buffer is edited."
+  (bimove-mode -1))
+
+(defun bimove--move (down)
+  "Narrow the range below the midpoint if DOWN, or above it otherwise."
+  (unless (eq bimove--window (selected-window))
+    (user-error "Select the window where the Bimove search started"))
+  (cond
+   ((and down (< bimove--mid bimove--low))
+    (setq bimove--high (1+ bimove--mid))
+    (bimove--show-midpoint))
+   ((and (not down) (< bimove--high bimove--mid))
+    (setq bimove--low (1- bimove--mid))
+    (bimove--show-midpoint))))
 
 (defun bimove-high ()
-  "Move to high."
+  "Narrow the search to the rows above point."
   (interactive)
-  (cl-assert bimove-mode nil "`bimove-mode' is disabled")
-  (bimove--move))
+  (bimove--move nil))
 
 (defun bimove-low ()
-  "Move to low."
+  "Narrow the search to the rows below point."
   (interactive)
-  (cl-assert bimove-mode nil "`bimove-mode' is disabled")
-  (bimove--move 'lowerp))
+  (bimove--move t))
 
 (defun bimove-quit ()
-  "Quit `bimove-mode'."
+  "End the search and keep point at its current position."
   (interactive)
-  (cl-assert bimove-mode nil "`bimove-mode' is disabled")
   (bimove-mode -1))
+
+(defun bimove-cancel ()
+  "End the search and restore point in the window where it started."
+  (interactive)
+  (when (and (window-live-p bimove--window)
+             (eq (window-buffer bimove--window) (current-buffer)))
+    (set-window-point bimove--window bimove--origin))
+  (bimove-quit))
 
 (defvar bimove-mode-map
   (let ((map (make-sparse-keymap)))
@@ -131,17 +175,27 @@
     (keymap-set map "n" #'bimove-low)
     (keymap-set map "q" #'bimove-quit)
     (keymap-set map "RET" #'bimove-quit)
+    (keymap-set map "C-g" #'bimove-cancel)
     map)
   "Keymap for `bimove-mode'.")
 
 ;;;###autoload
 (define-minor-mode bimove-mode
-  "Enable `bimove-mode'."
+  "Navigate the visible screen rows of the selected window.
+Use \[bimove-high] and \[bimove-low] to narrow the search.
+Use \[bimove-quit] to keep point, or \[bimove-cancel] to restore it."
   :init-value nil
   :lighter " Bimove"
   :keymap bimove-mode-map
   (if bimove-mode
-      (bimove--setup)
+      (unless bimove--window
+        (let ((started nil))
+          (unwind-protect
+              (progn
+                (bimove--setup)
+                (setq started t))
+            (unless started
+              (bimove-mode -1)))))
     (bimove--teardown)))
 
 (provide 'bimove)

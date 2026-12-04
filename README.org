@@ -57,7 +57,9 @@ Use these keys while the search is active:
 | ~q~ / ~RET~  | Exit and keep the current position      |
 | ~C-g~        | Exit and restore the starting position |
 
-The highlights appear in the window where the search started.
+The highlights appear in the window where the search started. The search ends
+if that window closes, displays another buffer, or the buffer is narrowed or
+widened.
 
 ** Visual Indicators
 

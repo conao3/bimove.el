@@ -48,7 +48,9 @@
   "Face for low range."
   :group 'bimove)
 
+(defvar bimove--active-buffers nil)
 (defvar-local bimove--window nil)
+(defvar-local bimove--bounds nil)
 (defvar-local bimove--origin nil)
 (defvar-local bimove--rows nil)
 (defvar-local bimove--high nil)
@@ -104,20 +106,29 @@
          (end (window-end window t))
          (rows (bimove--visible-rows window end)))
     (setq bimove--window window
+          bimove--bounds (cons (point-min) (point-max))
           bimove--origin (point)
           bimove--rows rows
           bimove--high 0
           bimove--low (- (length rows) 2))
     (add-hook 'before-change-functions #'bimove--before-change nil t)
     (add-hook 'change-major-mode-hook #'bimove-quit nil t)
+    (add-hook 'kill-buffer-hook #'bimove-quit nil t)
+    (add-hook 'pre-redisplay-functions #'bimove--validate-search nil t)
+    (push (current-buffer) bimove--active-buffers)
+    (add-hook 'window-state-change-functions #'bimove--validate-windows)
     (bimove--show-midpoint)))
 
 (defun bimove--teardown ()
   "Clear the current search and its overlays."
   (remove-hook 'before-change-functions #'bimove--before-change t)
   (remove-hook 'change-major-mode-hook #'bimove-quit t)
+  (remove-hook 'kill-buffer-hook #'bimove-quit t)
+  (remove-hook 'pre-redisplay-functions #'bimove--validate-search t)
+  (bimove--forget-search (current-buffer))
   (bimove--remove-highlight)
   (setq bimove--window nil
+        bimove--bounds nil
         bimove--origin nil
         bimove--rows nil
         bimove--high nil
@@ -128,17 +139,48 @@
   "End the current search before its buffer is edited."
   (bimove-mode -1))
 
+(defun bimove--search-valid-p ()
+  "Return non-nil if the search window and buffer bounds still apply."
+  (and (window-live-p bimove--window)
+       (eq (window-buffer bimove--window) (current-buffer))
+       (= (point-min) (car bimove--bounds))
+       (= (point-max) (cdr bimove--bounds))))
+
+(defun bimove--validate-search (&optional _window)
+  "Keep a valid search active and end an invalid one."
+  (if (bimove--search-valid-p)
+      t
+    (bimove-quit)
+    nil))
+
+(defun bimove--forget-search (buffer)
+  "Stop tracking searches in BUFFER."
+  (setq bimove--active-buffers (delq buffer bimove--active-buffers))
+  (unless bimove--active-buffers
+    (remove-hook 'window-state-change-functions #'bimove--validate-windows)))
+
+(defun bimove--validate-windows (_frame)
+  "Check active searches after a window state change."
+  (dolist (buffer bimove--active-buffers)
+    (if (buffer-live-p buffer)
+        (with-current-buffer buffer
+          (bimove--validate-search))
+      (bimove--forget-search buffer))))
+
 (defun bimove--move (down)
   "Narrow the range below the midpoint if DOWN, or above it otherwise."
-  (unless (eq bimove--window (selected-window))
-    (user-error "Select the window where the Bimove search started"))
-  (cond
-   ((and down (< bimove--mid bimove--low))
-    (setq bimove--high (1+ bimove--mid))
-    (bimove--show-midpoint))
-   ((and (not down) (< bimove--high bimove--mid))
-    (setq bimove--low (1- bimove--mid))
-    (bimove--show-midpoint))))
+  (unless bimove--window
+    (user-error "No active Bimove search"))
+  (when (bimove--validate-search)
+    (unless (eq bimove--window (selected-window))
+      (user-error "Select the window where the Bimove search started"))
+    (cond
+     ((and down (< bimove--mid bimove--low))
+      (setq bimove--high (1+ bimove--mid))
+      (bimove--show-midpoint))
+     ((and (not down) (< bimove--high bimove--mid))
+      (setq bimove--low (1- bimove--mid))
+      (bimove--show-midpoint)))))
 
 (defun bimove-high ()
   "Narrow the search to the rows above point."
@@ -158,8 +200,7 @@
 (defun bimove-cancel ()
   "End the search and restore point in the window where it started."
   (interactive)
-  (when (and (window-live-p bimove--window)
-             (eq (window-buffer bimove--window) (current-buffer)))
+  (when (bimove--search-valid-p)
     (set-window-point bimove--window bimove--origin))
   (bimove-quit))
 

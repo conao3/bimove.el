@@ -163,4 +163,50 @@
        (list bimove-mode (bimove-test-overlays)))
      '(nil nil))))
 
+(cort-deftest bimove-deleting-origin-window-clears-search
+  '((:equal
+     (bimove-test-with-buffer "first\nsecond\nthird"
+       (let ((owner (selected-window))
+             (other (split-window-right)))
+         (bimove-mode 1)
+         (select-window other)
+         (delete-window owner)
+         (run-hook-with-args 'window-state-change-functions (selected-frame))
+         (list bimove-mode (bimove-test-overlays))))
+     '(nil nil))))
+
+(cort-deftest bimove-replacing-origin-buffer-clears-search
+  '((:equal
+     (bimove-test-with-buffer "first\nsecond\nthird"
+       (let ((buffer (current-buffer)))
+         (bimove-mode 1)
+         (with-temp-buffer
+           (switch-to-buffer (current-buffer))
+           (run-hook-with-args 'window-state-change-functions (selected-frame)))
+         (with-current-buffer buffer
+           (list bimove-mode (bimove-test-overlays)))))
+     '(nil nil))))
+
+(cort-deftest bimove-narrowing-clears-search
+  '((:equal
+     (bimove-test-with-buffer "first\nsecond\nthird"
+       (bimove-mode 1)
+       (narrow-to-region 1 7)
+       (run-hook-with-args 'pre-redisplay-functions (selected-window))
+       (save-restriction
+         (widen)
+         (list bimove-mode (bimove-test-overlays))))
+     '(nil nil))))
+
+(cort-deftest bimove-widening-clears-search-before-moving
+  '((:equal
+     (bimove-test-with-buffer "first\nsecond\nthird"
+       (narrow-to-region 1 14)
+       (bimove-mode 1)
+       (widen)
+       (let ((position (point)))
+         (bimove-low)
+         (list (= (point) position) bimove-mode (bimove-test-overlays))))
+     '(t nil nil))))
+
 ;;; bimove-tests.el ends here

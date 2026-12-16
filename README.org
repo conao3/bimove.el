@@ -54,12 +54,18 @@ Use these keys while the search is active:
 |--------------+-----------------------------------------|
 | ~p~          | Search the rows above the current row   |
 | ~n~          | Search the rows below the current row   |
+| ~r~          | Restore the original search range       |
 | ~q~ / ~RET~  | Exit and keep the current position      |
 | ~C-g~        | Exit and restore the starting position |
 
-The highlights appear in the window where the search started. The search ends
-if that window closes, displays another buffer, or the buffer is narrowed or
-widened.
+The search keys and highlights apply only to the window where the search
+started. Folded text is skipped, and a wrapped continuation counts as its own
+row. The search uses the accessible portion of a narrowed buffer.
+
+The search ends if its window closes, changes buffer, scrolls, or resizes, or
+if the buffer is edited, narrowed, or widened. If folding or a display setting
+changes the available rows, the next search step ends the stale search instead
+of jumping to an old position.
 
 ** Visual Indicators
 
@@ -68,6 +74,14 @@ widened.
 - *Low range* (red) - lower half of the search area
 
 * Customization
+
+To set the mark at your starting position when confirming a jump, enable
+~bimove-push-mark-on-confirm~. You can then use ~C-u C-SPC~ to return to where you
+started. Canceling a jump with ~C-g~ does not change the mark.
+
+#+begin_src emacs-lisp
+(setq bimove-push-mark-on-confirm t)
+#+end_src
 
 Adjust the highlight colors to match your theme:
 
@@ -87,10 +101,14 @@ M-x customize-group RET bimove RET
 
 Contributions are welcome. Please feel free to submit issues and pull requests on GitHub.
 
-To run tests locally:
+Build and test locally with Emacs 30.1 or newer. The suite uses the built-in
+ERT test runner, so no package downloads or package-manager setup are needed.
+Set ~EMACS~ to choose a different executable.
 
 #+begin_src shell
+make build
 make test
+make lint
 #+end_src
 
 * License

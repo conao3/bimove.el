@@ -1,46 +1,26 @@
-## Makefile
-
-all:
-
-REPO_USER    := conao3
-PACKAGE_NAME := bimove
-REPO_NAME    := bimove.el
-
-EMACS        ?= emacs
-
-##################################################
+EMACS ?= emacs
+EMACS_BATCH = $(EMACS) -Q --batch -L .
 
 .PHONY: all help build test lint clean
 
 all: help
 
 help:
-	$(info )
-	$(info Commands)
-	$(info ========)
-	$(info   - make          # Show this help)
-	$(info   - make build    # Compile Elisp files)
-	$(info   - make test     # Compile Elisp files and test $(PACKAGE_NAME))
-	$(info   - make lint     # Lint Elisp files)
-	$(info )
-	$(info Cleaning)
-	$(info ========)
-	$(info   - make clean    # Clean compiled files)
-	$(info )
-	$(info This Makefile required `keg`)
-	$(info See https://github.com/$(REPO_USER)/$(REPO_NAME)#contribution)
-	$(info )
-
-##############################
+	@printf '%s\n' 'make build  Byte-compile the package with warnings treated as errors' \
+		'make test   Build and run the ERT suite' \
+		'make lint   Check package documentation' \
+		'make clean  Remove the compiled package'
 
 build:
-	keg build
-
-lint:
-	keg lint
+	$(EMACS_BATCH) --eval '(setq byte-compile-error-on-warn t)' \
+		-f batch-byte-compile bimove.el
 
 test: build
-	keg exec $(EMACS) --batch -l $(PACKAGE_NAME)-tests.el -f cort-test-run
+	$(EMACS_BATCH) -l bimove-tests.el -f ert-run-tests-batch-and-exit
+
+lint:
+	$(EMACS_BATCH) -l cl-lib -l checkdoc --eval \
+		'(cl-letf (((symbol-function (quote checkdoc-error)) (lambda (_position message) (error "%s" message)))) (checkdoc-file "bimove.el"))'
 
 clean:
-	keg clean
+	$(RM) bimove.elc

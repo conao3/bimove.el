@@ -23,7 +23,8 @@
 
 ;;; Commentary:
 
-;; Move point using binary search.
+;; Move point across the visible rows of the selected window by halving
+;; the search range.  Enable `bimove-mode' to start a search.
 
 
 ;;; Code:
@@ -31,7 +32,7 @@
 (defgroup bimove nil
   "Move point using binary search."
   :group 'convenience
-  :link '(url-link :tag "Github" "https://github.com/conao3/bimove.el"))
+  :link '(url-link :tag "GitHub" "https://github.com/conao3/bimove.el"))
 
 (defface bimove-high-face
   '((t :background "#BADFDB" :extend t))
@@ -48,9 +49,17 @@
   "Face for low range."
   :group 'bimove)
 
+(defcustom bimove-push-mark-on-confirm nil
+  "Whether confirming a Bimove jump sets the mark at the starting point.
+The mark is not activated.  This has no effect on canceling the search,
+or if the jump would leave point at its starting position."
+  :type 'boolean
+  :group 'bimove)
+
 (defvar bimove--active-buffers nil)
 (defvar-local bimove--window nil)
 (defvar-local bimove--bounds nil)
+(defvar-local bimove--viewport nil)
 (defvar-local bimove--origin nil)
 (defvar-local bimove--rows nil)
 (defvar-local bimove--high nil)
@@ -87,33 +96,62 @@
                           'bimove-low-face))
     (goto-char mid)))
 
-(defun bimove--visible-rows (window end)
-  "Return the visible row starts in WINDOW, followed by END."
+(defun bimove--row-target (start end)
+  "Return the first non-invisible position between START and END.
+Return END if the whole interval is invisible."
+  (while (and (< start end) (invisible-p start))
+    (setq start (next-char-property-change start end)))
+  start)
+
+(defun bimove--visible-rows (window)
+  "Return the visible row targets in WINDOW, followed by their end."
   (save-excursion
-    (goto-char (window-start window))
-    (let ((rows (list (point))))
-      (while (and (= (vertical-motion 1 window) 1)
-                  (> (point) (car rows))
-                  (or (< (point) end)
-                      (and (= (point) end (point-max))
-                           (pos-visible-in-window-p (point) window t))))
-        (push (point) rows))
-      (vconcat (nreverse (cons end rows))))))
+    (let* ((start (window-start window))
+           ;; A restriction can precede redisplay's update of these positions.
+           (end (max start (min (point-max) (or (window-end window t) start))))
+           rows done)
+      (goto-char start)
+      (while (not done)
+        (let* ((from (point))
+               (moved (= (vertical-motion 1 window) 1))
+               (next (point))
+               (advanced (and moved (> next from)))
+               (limit (if advanced (min next end) end))
+               (target (bimove--row-target from limit)))
+          ;; A folded prefix can share a screen row with visible text.  Use
+          ;; its visible position instead of placing point within the fold.
+          (when (or (< target limit) (= from end))
+            (push target rows))
+          (setq done
+                (not (and advanced
+                          (or (< next end)
+                              (and (= next end (point-max))
+                                   (pos-visible-in-window-p next window t))))))))
+      ;; No visible text still leaves an empty row at the end.
+      (vconcat (nreverse (cons end (or rows (list end))))))))
+
+(defun bimove--viewport (window)
+  "Return the display geometry of WINDOW."
+  (list (window-start window)
+        (window-body-width window t)
+        (window-body-height window t)
+        (window-hscroll window)
+        (window-vscroll window t)))
 
 (defun bimove--setup ()
   "Start a search over the visible rows of the selected window."
-  (let* ((window (selected-window))
-         (end (window-end window t))
-         (rows (bimove--visible-rows window end)))
+  (let ((window (selected-window)))
+    (unless (<= (point-min) (window-start window) (point-max))
+      (set-window-start window (point-min)))
     (setq bimove--window window
           bimove--bounds (cons (point-min) (point-max))
+          bimove--viewport (bimove--viewport window)
           bimove--origin (point)
-          bimove--rows rows
-          bimove--high 0
-          bimove--low (- (length rows) 2))
+          bimove--rows (bimove--visible-rows window))
+    (bimove--reset-range)
     (add-hook 'before-change-functions #'bimove--before-change nil t)
-    (add-hook 'change-major-mode-hook #'bimove-quit nil t)
-    (add-hook 'kill-buffer-hook #'bimove-quit nil t)
+    (add-hook 'change-major-mode-hook #'bimove--end nil t)
+    (add-hook 'kill-buffer-hook #'bimove--end nil t)
     (add-hook 'pre-redisplay-functions #'bimove--validate-search nil t)
     (push (current-buffer) bimove--active-buffers)
     (add-hook 'window-state-change-functions #'bimove--validate-windows)
@@ -122,13 +160,14 @@
 (defun bimove--teardown ()
   "Clear the current search and its overlays."
   (remove-hook 'before-change-functions #'bimove--before-change t)
-  (remove-hook 'change-major-mode-hook #'bimove-quit t)
-  (remove-hook 'kill-buffer-hook #'bimove-quit t)
+  (remove-hook 'change-major-mode-hook #'bimove--end t)
+  (remove-hook 'kill-buffer-hook #'bimove--end t)
   (remove-hook 'pre-redisplay-functions #'bimove--validate-search t)
   (bimove--forget-search (current-buffer))
   (bimove--remove-highlight)
   (setq bimove--window nil
         bimove--bounds nil
+        bimove--viewport nil
         bimove--origin nil
         bimove--rows nil
         bimove--high nil
@@ -137,9 +176,13 @@
 
 (defun bimove--before-change (_beg _end)
   "End the current search before its buffer is edited."
+  (bimove--end))
+
+(defun bimove--end ()
+  "End the search without recording the starting position."
   (bimove-mode -1))
 
-(defun bimove--search-valid-p ()
+(defun bimove--origin-valid-p ()
   "Return non-nil if the search window and buffer bounds still apply."
   (and (window-live-p bimove--window)
        (eq (window-buffer bimove--window) (current-buffer))
@@ -148,32 +191,43 @@
 
 (defun bimove--validate-search (&optional _window)
   "Keep a valid search active and end an invalid one."
-  (if (bimove--search-valid-p)
+  (if (and (bimove--origin-valid-p)
+           (equal bimove--viewport (bimove--viewport bimove--window)))
       t
-    (bimove-quit)
+    (bimove--end)
     nil))
 
 (defun bimove--forget-search (buffer)
-  "Stop tracking searches in BUFFER."
+  "Remove BUFFER from the list of active buffers."
   (setq bimove--active-buffers (delq buffer bimove--active-buffers))
   (unless bimove--active-buffers
     (remove-hook 'window-state-change-functions #'bimove--validate-windows)))
 
 (defun bimove--validate-windows (_frame)
-  "Check active searches after a window state change."
+  "Validate each active search after a window state change."
   (dolist (buffer bimove--active-buffers)
     (if (buffer-live-p buffer)
         (with-current-buffer buffer
           (bimove--validate-search))
       (bimove--forget-search buffer))))
 
-(defun bimove--move (down)
-  "Narrow the range below the midpoint if DOWN, or above it otherwise."
+(defun bimove--ready-p ()
+  "Return non-nil if the selected window still has the search rows."
   (unless bimove--window
     (user-error "No active Bimove search"))
   (when (bimove--validate-search)
     (unless (eq bimove--window (selected-window))
       (user-error "Select the window where the Bimove search started"))
+    ;; Folding overlays and display settings can change without changing
+    ;; either the buffer's restriction or the window's geometry.
+    (if (equal bimove--rows (bimove--visible-rows bimove--window))
+        t
+      (bimove--end)
+      nil)))
+
+(defun bimove--move (down)
+  "Narrow the range below the midpoint if DOWN, or above it otherwise."
+  (when (bimove--ready-p)
     (cond
      ((and down (< bimove--mid bimove--low))
       (setq bimove--high (1+ bimove--mid))
@@ -181,6 +235,18 @@
      ((and (not down) (< bimove--high bimove--mid))
       (setq bimove--low (1- bimove--mid))
       (bimove--show-midpoint)))))
+
+(defun bimove--reset-range ()
+  "Restore the bounds of the original search range."
+  (setq bimove--high 0
+        bimove--low (- (length bimove--rows) 2)))
+
+(defun bimove-reset ()
+  "Restore the original search range and jump to its midpoint."
+  (interactive)
+  (when (bimove--ready-p)
+    (bimove--reset-range)
+    (bimove--show-midpoint)))
 
 (defun bimove-high ()
   "Narrow the search to the rows above point."
@@ -193,38 +259,50 @@
   (bimove--move t))
 
 (defun bimove-quit ()
-  "End the search and keep point at its current position."
+  "End the search and keep point at its current position.
+Set the mark at the starting point if `bimove-push-mark-on-confirm' is
+non-nil and point has moved in the original window."
   (interactive)
-  (bimove-mode -1))
+  (when (and bimove-push-mark-on-confirm
+             (eq bimove--window (selected-window))
+             (bimove--origin-valid-p)
+             (/= (point) bimove--origin))
+    (push-mark bimove--origin t)
+    (deactivate-mark t))
+  (bimove--end))
 
 (defun bimove-cancel ()
   "End the search and restore point in the window where it started."
   (interactive)
-  (when (bimove--search-valid-p)
+  (when (bimove--origin-valid-p)
     (set-window-point bimove--window bimove--origin))
-  (bimove-quit))
+  (bimove--end))
+
+(defun bimove--window-command (command)
+  "Enable COMMAND only in the window that started the search."
+  (when (eq bimove--window (selected-window))
+    command))
 
 (defvar bimove-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map special-mode-map)
-    (keymap-unset map "<")
-    (keymap-unset map ">")
-    (keymap-unset map "DEL")
-    (keymap-unset map "SPC")
-    (keymap-unset map "S-SPC")
-    (keymap-set map "p" #'bimove-high)
-    (keymap-set map "n" #'bimove-low)
-    (keymap-set map "q" #'bimove-quit)
-    (keymap-set map "RET" #'bimove-quit)
-    (keymap-set map "C-g" #'bimove-cancel)
+    (dolist (entry '(("p" . bimove-high)
+                     ("n" . bimove-low)
+                     ("r" . bimove-reset)
+                     ("q" . bimove-quit)
+                     ("RET" . bimove-quit)
+                     ("C-g" . bimove-cancel)))
+      (keymap-set map (car entry)
+                  (list 'menu-item "" (cdr entry)
+                        :filter #'bimove--window-command)))
     map)
   "Keymap for `bimove-mode'.")
 
 ;;;###autoload
 (define-minor-mode bimove-mode
   "Navigate the visible screen rows of the selected window.
-Use \[bimove-high] and \[bimove-low] to narrow the search.
-Use \[bimove-quit] to keep point, or \[bimove-cancel] to restore it."
+Use \\[bimove-high] and \\[bimove-low] to narrow the search.
+Use \\[bimove-reset] to restore the original range.
+Use \\[bimove-quit] to keep point, or \\[bimove-cancel] to restore it."
   :init-value nil
   :lighter " Bimove"
   :keymap bimove-mode-map

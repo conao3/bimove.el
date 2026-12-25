@@ -361,6 +361,52 @@
                              (should (= (mark t) (point-max)))
                              (should-not mark-ring))))
 
+;; Batch redisplay neither scrolls nor hscrolls, so these tests check the state
+;; that controls it.
+(ert-deftest bimove-suspends-the-scroll-margin-during-a-search ()
+  (let ((default-margin (default-value 'scroll-margin)))
+    (unwind-protect
+        (progn
+          (setq-default scroll-margin 4)
+          (dolist (leave '(bimove-quit bimove-cancel text-mode))
+            (bimove-test-with-buffer "one\ntwo\nthree"
+                                     (bimove-mode 1)
+                                     (should (= scroll-margin 0))
+                                     (should (= (default-value 'scroll-margin) 4))
+                                     (funcall leave)
+                                     (should-not bimove-mode)
+                                     (should-not (local-variable-p 'scroll-margin))
+                                     (should (= scroll-margin 4)))))
+      (setq-default scroll-margin default-margin))))
+
+(ert-deftest bimove-restores-a-buffer-local-scroll-margin ()
+  (bimove-test-with-buffer "one\ntwo\nthree"
+                           (setq-local scroll-margin 4)
+                           (bimove-mode 1)
+                           (should (= scroll-margin 0))
+                           (bimove-mode 1)
+                           (bimove-quit)
+                           (should (local-variable-p 'scroll-margin))
+                           (should (= scroll-margin 4))))
+
+(ert-deftest bimove-continues-after-automatic-horizontal-scrolling ()
+  (bimove-test-with-buffer (mapconcat #'identity
+                                      (make-list 3 (make-string 200 ?x)) "\n")
+                           (setq truncate-lines t)
+                           (goto-char 150)
+                           (set-window-hscroll nil 100)
+                           (bimove-mode 1)
+                           (should (= (line-number-at-pos) 2))
+                           ;; Redisplay does this when point moves to the start of a row.
+                           (set-window-hscroll nil 0)
+                           (run-hook-with-args 'pre-redisplay-functions (selected-window))
+                           (should bimove-mode)
+                           (bimove-low)
+                           (should bimove-mode)
+                           (should (= (line-number-at-pos) 3))
+                           (bimove-cancel)
+                           (should (= (point) 150))))
+
 (ert-deftest bimove-setup-failure-removes-hooks-and-highlights ()
   (bimove-test-with-buffer "one\ntwo\nthree"
                            (cl-letf (((symbol-function 'bimove--add-overlay)
@@ -372,6 +418,7 @@
                            (should-not bimove-mode)
                            (should-not (bimove-test-overlays))
                            (should-not (memq (current-buffer) bimove--active-buffers))
-                           (should-not (memq #'bimove--validate-search pre-redisplay-functions))))
+                           (should-not (memq #'bimove--validate-search pre-redisplay-functions))
+                           (should-not (local-variable-p 'scroll-margin))))
 
 ;;; bimove-tests.el ends here

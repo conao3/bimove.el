@@ -66,6 +66,7 @@ or if the jump would leave point at its starting position."
 (defvar-local bimove--mid nil)
 (defvar-local bimove--low nil)
 (defvar-local bimove--overlays nil)
+(defvar-local bimove--saved-settings nil)
 
 (defun bimove--add-overlay (beg end face)
   "Highlight BEG through END with FACE in the search window."
@@ -131,11 +132,12 @@ Return END if the whole interval is invisible."
       (vconcat (nreverse (cons end (or rows (list end))))))))
 
 (defun bimove--viewport (window)
-  "Return the display geometry of WINDOW."
+  "Return the display geometry of WINDOW.
+Omit horizontal scrolling, which redisplay adjusts to keep point visible
+and which `bimove--ready-p' covers if it changes the rows."
   (list (window-start window)
         (window-body-width window t)
         (window-body-height window t)
-        (window-hscroll window)
         (window-vscroll window t)))
 
 (defun bimove--setup ()
@@ -147,7 +149,10 @@ Return END if the whole interval is invisible."
           bimove--bounds (cons (point-min) (point-max))
           bimove--viewport (bimove--viewport window)
           bimove--origin (point)
-          bimove--rows (bimove--visible-rows window))
+          bimove--rows (bimove--visible-rows window)
+          ;; Jumping to a row inside the margin would scroll the window and
+          ;; end the search.
+          bimove--saved-settings (buffer-local-set-state scroll-margin 0))
     (bimove--reset-range)
     (add-hook 'before-change-functions #'bimove--before-change nil t)
     (add-hook 'change-major-mode-hook #'bimove--end nil t)
@@ -165,7 +170,9 @@ Return END if the whole interval is invisible."
   (remove-hook 'pre-redisplay-functions #'bimove--validate-search t)
   (bimove--forget-search (current-buffer))
   (bimove--remove-highlight)
-  (setq bimove--window nil
+  (buffer-local-restore-state bimove--saved-settings)
+  (setq bimove--saved-settings nil
+        bimove--window nil
         bimove--bounds nil
         bimove--viewport nil
         bimove--origin nil

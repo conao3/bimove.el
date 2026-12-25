@@ -62,10 +62,11 @@ The search keys and highlights apply only to the window where the search
 started. Folded text is skipped, and a wrapped continuation counts as its own
 row. The search uses the accessible portion of a narrowed buffer.
 
-The search ends if its window closes, changes buffer, scrolls, or resizes, or
-if the buffer is edited, narrowed, or widened. If folding or a display setting
-changes the available rows, the next search step ends the stale search instead
-of jumping to an old position.
+The search ends if its window closes, changes buffer, scrolls vertically, or
+resizes, or if the buffer is edited, narrowed, or widened. If folding or a
+display setting changes the available rows, the next search step ends the stale
+search instead of jumping to an old position. ~scroll-margin~ is 0 in the buffer
+during the search, so every visible row can be reached without scrolling.
 
 ** Visual Indicators
 

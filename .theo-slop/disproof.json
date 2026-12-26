@@ -1,0 +1,30 @@
+{
+  "stage": 2,
+  "auditor_commit": "53480ad644f942469ff6ff30b498dc5a19e7a731",
+  "summary": {"survived": 2, "disproved": 0, "vetoed": 0},
+  "environment": "Debian 13, Emacs 30.1 nox, source loaded, full ERT suite",
+  "controls": {"tests": 31, "baseline_passed": 31, "all_overlays_disabled_passed": 26},
+  "findings": [
+    {
+      "id": "T1",
+      "verdict": "survived",
+      "location": "bimove-tests.el:116-126",
+      "test": "bimove-visible-continuation",
+      "suppress_overlay_when": "(> (window-start) (point-min))",
+      "suite_passed": 31,
+      "evidence": "All three highlights disappeared. The fixture sets start before activation and seq-every-p accepts nil."
+    },
+    {
+      "id": "T2",
+      "verdict": "survived",
+      "location": "bimove-tests.el:212-226",
+      "test": "bimove-starts-within-a-narrowed-buffer",
+      "suppress_overlay_when": "(buffer-narrowed-p)",
+      "suite_passed": 31,
+      "evidence": "The midpoint overlay from 15 to 18 disappeared after bimove-low. The row and point assertions passed and dolist checked no bounds."
+    }
+  ],
+  "public_api_changed": false,
+  "victim_sleeps_found": false,
+  "workflow_actions_lock_needed": false
+}

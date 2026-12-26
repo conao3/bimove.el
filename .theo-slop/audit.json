@@ -1,0 +1,21 @@
+{
+  "stage": 1,
+  "reviewed": [".dir-locals.el", "Keg", "Makefile", "bimove.el", "bimove-tests.el", ".github/workflows/test.yml", ".github/workflows/actions.lock", "README.org"],
+  "findings": [
+    {
+      "id": "T1",
+      "location": "bimove-tests.el:116-126",
+      "test": "bimove-visible-continuation",
+      "category": "vacuous assertion",
+      "evidence": "seq-every-p accepts nil. The test passes with overlay creation disabled."
+    },
+    {
+      "id": "T2",
+      "location": "bimove-tests.el:212-226",
+      "test": "bimove-starts-within-a-narrowed-buffer",
+      "category": "vacuous assertion",
+      "evidence": "dolist runs zero bounds checks without overlays. The position and row checks still pass."
+    }
+  ],
+  "no_findings": ["unconditionally passing tests", "redundant wrappers", "comments repeating code", "dead legacy paths", "duplicated logic", "fixed sleeps", "confirmed runtime bugs"]
+}

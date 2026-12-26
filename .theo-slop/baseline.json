@@ -1,0 +1,15 @@
+{
+  "base": "d5f6ff4b8ce2efbe974f3114b51ab0297164b4d3",
+  "environment": "Codex Cloud, Debian 13 amd64, emacs-nox 30.1 with Debian portable dump",
+  "command": "make test",
+  "timing": "Python time.perf_counter_ns around each sequential subprocess including byte compilation and ERT",
+  "wall_seconds": [2.493846700, 2.398606119, 2.333919906, 2.310440459, 3.051295014, 2.689435232, 2.915326316, 2.627399523, 2.685843189, 2.810610096],
+  "median_wall_seconds": 2.656621356,
+  "runs": 10,
+  "exit_codes": [0,0,0,0,0,0,0,0,0,0],
+  "tests_per_run": 31,
+  "passes": 310,
+  "unexpected": 0,
+  "observed_flakes": [],
+  "make_lint_exit": 0
+}

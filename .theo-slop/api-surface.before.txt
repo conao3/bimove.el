@@ -1,0 +1,14 @@
+Feature and customization group   bimove
+Autoloaded minor mode            (bimove-mode &optional ARG)
+Buffer-local mode variable       bimove-mode (default nil)
+Mode hook                        bimove-mode-hook
+Keymap                           bimove-mode-map (commands filtered to origin window)
+
+p       (bimove-high)
+n       (bimove-low)
+r       (bimove-reset)
+q, RET  (bimove-quit)
+C-g     (bimove-cancel)
+
+Boolean option                   bimove-push-mark-on-confirm (default nil)
+Faces                            bimove-high-face, bimove-mid-face, bimove-low-face
